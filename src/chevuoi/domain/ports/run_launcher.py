@@ -25,9 +25,15 @@ class RunLauncher(ABC):
         """起動して pid を返す。起動できなければ RunLaunchError。"""
 
     @abstractmethod
-    def is_running(self, pid: int) -> bool:
-        """プロセスがまだ動いているか。"""
+    def is_running(self, files: RunFiles) -> bool:
+        """起動したプロセスがまだ動いているか。
+
+        pid では判定しない（終了後に pid が別のプロセスへ再利用されると誤判定するため）。
+        """
 
     @abstractmethod
-    def terminate(self, pid: int) -> None:
-        """プロセス（とその子プロセス）を止める。既に終了していれば何もしない。"""
+    def terminate(self, pid: int, files: RunFiles) -> None:
+        """プロセス（とその子プロセス）を止め、止まったことを確かめてから戻る。
+
+        既に終了していれば何もしない。止められなければ RunError。
+        """

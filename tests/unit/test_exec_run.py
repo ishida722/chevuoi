@@ -24,26 +24,29 @@ from tests.unit.test_run_workflow_usecase import FakeLoader, FakeScanner, make_m
 
 
 class FakeLauncher(RunLauncher):
-    """起動を記録し、生存は alive で切り替える。"""
+    """起動を記録し、生存はロックファイルのパス（alive）で切り替える。"""
 
     def __init__(self) -> None:
         self.launched: list[tuple[str, RunFiles, Path, list[str]]] = []
-        self.alive: set[int] = set()
+        self.alive: set[Path] = set()
         self.terminated: list[int] = []
+        self.fail_terminate = False
         self._next_pid = 1000
 
     def launch(self, workflow, files, *, cwd, test_commands: Sequence[str] = ()) -> int:
         self._next_pid += 1
         self.launched.append((workflow, files, cwd, list(test_commands)))
-        self.alive.add(self._next_pid)
+        self.alive.add(files.lock)
         return self._next_pid
 
-    def is_running(self, pid: int) -> bool:
-        return pid in self.alive
+    def is_running(self, files: RunFiles) -> bool:
+        return files.lock in self.alive
 
-    def terminate(self, pid: int) -> None:
+    def terminate(self, pid: int, files: RunFiles) -> None:
         self.terminated.append(pid)
-        self.alive.discard(pid)
+        if self.fail_terminate:
+            raise RunError(f"プロセスを止められませんでした: pid={pid}")
+        self.alive.discard(files.lock)
 
 
 def make_usecase(tmp_path: Path, inspector: FakeInspector | None = None):
@@ -56,11 +59,11 @@ def make_usecase(tmp_path: Path, inspector: FakeInspector | None = None):
     return usecase, store, launcher
 
 
-def finish(store: FsRunStore, run_id: str, launcher: FakeLauncher, pid: int, **fields) -> None:
+def finish(store: FsRunStore, run_id: str, launcher: FakeLauncher, **fields) -> None:
     """vuoi exec が結果を書いて終了した状態にする。"""
     outcome = ExecOutcome(workflow="dev", **{"status": "done", **fields})
     store.files(run_id).result.write_text(outcome.model_dump_json(), encoding="utf-8")
-    launcher.alive.discard(pid)
+    launcher.alive.discard(store.files(run_id).lock)
 
 
 class TestStart:
@@ -87,6 +90,15 @@ class TestStart:
             usecase.start("dev", "  \n", workdir=ROOT)
         assert launcher.launched == []
 
+    def test_rejects_relative_workdir_without_launching(self, tmp_path):
+        """相対パスは MCP サーバーのカレントディレクトリ基準になるため受け付けない。"""
+        inspector = FakeInspector()
+        usecase, _, launcher = make_usecase(tmp_path, inspector)
+        with pytest.raises(RunError, match="絶対パス"):
+            usecase.start("dev", "x", workdir=Path("repo"))
+        assert launcher.launched == []
+        assert inspector.located == []
+
     def test_rejects_unknown_workflow_without_launching(self, tmp_path):
         usecase, store, launcher = make_usecase(tmp_path)
         with pytest.raises(WorkflowNotFound):
@@ -100,7 +112,7 @@ class TestStart:
         with pytest.raises(RunConflict, match=first.run_id):
             usecase.start("dev", "y", workdir=ROOT)
         # 終われば次を起動できる
-        finish(store, first.run_id, launcher, 1001)
+        finish(store, first.run_id, launcher)
         assert usecase.start("dev", "y", workdir=ROOT).state == "running"
 
 
@@ -122,7 +134,7 @@ class TestStatus:
     def test_finished_returns_result(self, tmp_path, state):
         usecase, store, launcher = make_usecase(tmp_path)
         run_id = usecase.start("dev", "x", workdir=ROOT).run_id
-        finish(store, run_id, launcher, 1001, status=state, summary="要約", changed_files=["?? a.py"])
+        finish(store, run_id, launcher, status=state, summary="要約", changed_files=["?? a.py"])
 
         status = usecase.status(run_id)
 
@@ -177,10 +189,35 @@ class TestCancelAndList:
         assert status.state == "cancelled"
         assert store.get(run_id).cancelled_at is not None
 
+    def test_failed_cancel_is_not_recorded_and_stays_running(self, tmp_path):
+        """止められなければ取り消しを記録せず、多重起動の判定からも外さない。"""
+        usecase, store, launcher = make_usecase(tmp_path)
+        run_id = usecase.start("dev", "x", workdir=ROOT).run_id
+        launcher.fail_terminate = True
+
+        with pytest.raises(RunError, match="止められません"):
+            usecase.cancel(run_id)
+
+        assert store.get(run_id).cancelled_at is None
+        assert usecase.status(run_id).state == "running"
+        with pytest.raises(RunConflict):
+            usecase.start("dev", "y", workdir=ROOT)
+
+    def test_alive_process_wins_over_cancel_record(self, tmp_path):
+        """取り消しを記録していても、動いている間は running として扱う。"""
+        usecase, store, _ = make_usecase(tmp_path)
+        run_id = usecase.start("dev", "x", workdir=ROOT).run_id
+        run = store.get(run_id)
+        store.save(run.model_copy(update={"cancelled_at": run.started_at}))
+
+        assert usecase.status(run_id).state == "running"
+        with pytest.raises(RunConflict):
+            usecase.start("dev", "y", workdir=ROOT)
+
     def test_cancel_finished_run_does_nothing(self, tmp_path):
         usecase, store, launcher = make_usecase(tmp_path)
         run_id = usecase.start("dev", "x", workdir=ROOT).run_id
-        finish(store, run_id, launcher, 1001)
+        finish(store, run_id, launcher)
 
         assert usecase.cancel(run_id).state == "done"
         assert launcher.terminated == []
@@ -193,7 +230,7 @@ class TestCancelAndList:
             run = store.get(status.run_id)
             # 起動時刻をずらす（同じ秒に起動しても順序が決まるように）
             store.save(run.model_copy(update={"started_at": run.started_at + timedelta(minutes=i)}))
-            finish(store, status.run_id, launcher, run.pid)
+            finish(store, status.run_id, launcher)
             ids.append(status.run_id)
 
         listed = usecase.list(limit=2)
@@ -221,7 +258,7 @@ class TestMcpServer:
         )
         run_id = started.structured_content["run_id"]
         assert started.structured_content["state"] == "running"
-        finish(store, run_id, launcher, 1001, summary="要約")
+        finish(store, run_id, launcher, summary="要約")
         result = asyncio.run(server.call_tool("status", {"run_id": run_id}))
 
         assert result.structured_content["state"] == "done"
@@ -245,7 +282,7 @@ class TestMcpServer:
                 wait_for_finish(usecase, run_id, 10, interval=0.01)
             )
             await asyncio.sleep(0.05)
-            finish(store, run_id, launcher, 1001)
+            finish(store, run_id, launcher)
             return await asyncio.wait_for(waiting, timeout=5)
 
         assert asyncio.run(scenario()).state == "done"

@@ -14,6 +14,9 @@ class RunFiles(BaseModel):
     brief: Path  # ワークフローに渡すブリーフ
     result: Path  # vuoi exec が書き出す結果の JSON
     log: Path  # vuoi exec の標準出力・標準エラー
+    # vuoi exec が生きている間、排他ロックが保持されるファイル。生存の判定に使う
+    # （pid だけでは、終了後に別のプロセスへ再利用された場合を見分けられない）
+    lock: Path
 
 
 class ExecRun(BaseModel):
@@ -29,5 +32,5 @@ class ExecRun(BaseModel):
     started_at: datetime
     test_commands: list[str] = []
     changed_before: list[str] = []  # 開始時点の git status --porcelain
-    pid: int | None = None
+    pid: int | None = None  # プロセスグループ ID を兼ねる（停止に使う）
     cancelled_at: datetime | None = None

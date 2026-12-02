@@ -77,6 +77,7 @@ class FsRunStore(RunStore):
             brief=directory / "brief.md",
             result=directory / "result.json",
             log=directory / "exec.log",
+            lock=directory / "exec.lock",
         )
 
     def read_result(self, run_id: str) -> str | None:

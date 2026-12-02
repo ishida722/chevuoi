@@ -98,6 +98,10 @@ class ExecRunUsecase:
         if not brief.strip():
             # 空の指示で長時間のワークフローを動かさない
             raise RunError("ブリーフが空です")
+        if not workdir.is_absolute():
+            # 相対パスは MCP サーバーのカレントディレクトリ基準になり、意図しない
+            # リポジトリで実行しかねない
+            raise RunError(f"workdir は絶対パスで指定してください: {workdir}")
         # 存在しないワークフロー・壊れたワークフローは、起動する前にここで弾く
         self._registry.scan()
         self._registry.get(workflow)
@@ -138,12 +142,15 @@ class ExecRunUsecase:
         return [self._status_of(r, with_log=False) for r in runs[:limit]]
 
     def cancel(self, run_id: str) -> RunStatus:
-        """実行中なら止めて取り消しを記録する。終了済みなら何もせず状態を返す。"""
+        """実行中なら止めて取り消しを記録する。終了済みなら何もせず状態を返す。
+
+        止まったことを確かめてから記録する。止められなければ RunError を送出し、
+        記録しない（記録すると、動いているのに多重起動の判定から外れてしまう）。
+        """
         run = self._store.get(run_id)
-        if self._state_of(run) != "running":
+        if self._state_of(run) != "running" or run.pid is None:
             return self._status_of(run)
-        if run.pid is not None:
-            self._launcher.terminate(run.pid)
+        self._launcher.terminate(run.pid, self._store.files(run_id))
         run = run.model_copy(update={"cancelled_at": _now()})
         self._store.save(run)
         logger.info("バックグラウンド実行を取り消し: %s", run_id)
@@ -160,7 +167,9 @@ class ExecRunUsecase:
         生存確認を結果の読み込みより先に行う。逆順だと「結果を読んだ時点では未作成、
         生存確認の時点では終了済み」となり、正常終了を異常終了と取り違える。
         """
-        alive = run.pid is not None and self._launcher.is_running(run.pid)
+        alive = run.pid is not None and self._launcher.is_running(
+            self._store.files(run.run_id)
+        )
         raw = self._store.read_result(run.run_id)
         if raw is not None:
             try:
@@ -170,10 +179,12 @@ class ExecRunUsecase:
                     return "running", None, ""  # 書き込み途中。次の問い合わせで読める
                 return "error", None, f"結果の JSON を読めません: {e}"
             return outcome.status, outcome, ""
-        if run.cancelled_at is not None:
-            return "cancelled", None, ""
+        # 取り消しの記録より生存を優先する。動いている間は running として扱い、
+        # 同じ作業ツリーでの多重起動を防ぐ
         if alive:
             return "running", None, ""
+        if run.cancelled_at is not None:
+            return "cancelled", None, ""
         if run.pid is None:
             return "error", None, "プロセスを起動する前に中断しました"
         return "error", None, "vuoi exec が結果を残さずに終了しました（log_tail を確認してください）"

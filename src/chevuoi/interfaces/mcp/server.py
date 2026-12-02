@@ -67,7 +67,12 @@ def build_server(usecase: ExecRunUsecase) -> MCPServer:
         ],
         test_commands: Annotated[
             list[str] | None,
-            Field(description="テストゲートのコマンド。省略すると設定の test_commands を使う"),
+            Field(
+                description=(
+                    "テストゲートのコマンド。省略または空リストのときは設定の test_commands を使う"
+                    "（テストゲートを無効にする指定はできない）"
+                )
+            ),
         ] = None,
     ) -> RunStatus:
         return _call(
