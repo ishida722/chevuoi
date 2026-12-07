@@ -49,6 +49,9 @@ class RunStatus(BaseModel):
     workdir: str
     started_at: datetime
     elapsed_sec: int | None = None  # 実行中だけ入れる（終了後は意味がないため）
+    # 実行中の工程（ワークフローのノード）。ログの最後の「工程開始」の行から読む。実行中だけ入れる
+    current_step: str = ""
+    step_elapsed_sec: int | None = None  # current_step を始めてからの秒数
     changed_before: list[str] = []  # 開始時点の未コミットの変更（結果の changed_files と比べる）
     result: ExecOutcome | None = None
     error: str = ""  # 結果を残さずに終わったときの説明
@@ -192,6 +195,7 @@ class ExecRunUsecase:
     def _status_of(self, run: ExecRun, *, with_log: bool = True) -> RunStatus:
         state, outcome, error = self._resolve(run)
         files = self._store.files(run.run_id)
+        step = self._store.current_step(run.run_id) if state == "running" else None
         log_tail = ""
         if with_log and state == "running":
             log_tail = self._store.log_tail(run.run_id, RUNNING_LOG_LINES)
@@ -205,6 +209,11 @@ class ExecRunUsecase:
             started_at=run.started_at,
             elapsed_sec=(
                 int((_now() - run.started_at).total_seconds()) if state == "running" else None
+            ),
+            current_step=step.name if step else "",
+            # 時計のずれで負にならないよう 0 で止める
+            step_elapsed_sec=(
+                max(0, int((_now() - step.started_at).total_seconds())) if step else None
             ),
             changed_before=run.changed_before,
             result=outcome,

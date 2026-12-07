@@ -32,7 +32,8 @@ run_id を受け取り、status で状態を確認する。
 2. ブリーフ（目的・決定事項・作業内容・受け入れ条件・触らない範囲・参考）を書き、
    start に渡す。ワークフロー側の Claude は対話の経緯を知らないので、単体で読めるように書く
 3. status を wait_sec 付きで呼ぶと、終了するか wait_sec が過ぎるまで待ってから返る。
-   state が running の間は繰り返す
+   state が running の間は繰り返す。current_step（いまの工程）と step_elapsed_sec
+   （その工程の経過秒数）で進み具合が分かる
 4. 終了したら result（summary / blocked / changed_files / proposals）を読んで報告する。
    changed_before は開始時点の未コミットの変更なので、changed_files と比べて
    ワークフローが変えたファイルを見分ける
@@ -84,8 +85,9 @@ def build_server(usecase: ExecRunUsecase) -> MCPServer:
     @server.tool(
         description=(
             "ランの状態を返す。wait_sec を指定すると、終了するか wait_sec 秒が過ぎるまで"
-            f"待ってから返す（上限 {MAX_WAIT_SEC} 秒）。running の間は log_tail に"
-            "ログの末尾、終了後は result に結果が入る"
+            f"待ってから返す（上限 {MAX_WAIT_SEC} 秒）。running の間は current_step に"
+            "いまの工程、step_elapsed_sec にその経過秒数、log_tail にログの末尾が入る。"
+            "終了後は result に結果が入る"
         )
     )
     async def status(

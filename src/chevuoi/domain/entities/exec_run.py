@@ -5,6 +5,20 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+# ワークフローの工程（LangGraph のノード）を始めたときに、ホストがログへ出す行の目印。
+# 書くのは LangGraphExecutor、読むのは RunStore（status の現在の工程）。
+# ログの書式（LOG_FORMAT）の行頭の日付時刻を、工程の開始時刻として読む
+STEP_LOG_MARKER = "工程開始: "
+
+
+class RunStep(BaseModel):
+    """実行中の工程。ログの最後の「工程開始」の行から読む。"""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str  # ノード名。ワークフローがラベルを付けていれば「ノード名（ラベル）」
+    started_at: datetime
+
 
 class RunFiles(BaseModel):
     """1 回の実行に付随するファイル。どれも作業ツリーの外に置く。"""

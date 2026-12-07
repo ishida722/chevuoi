@@ -24,6 +24,13 @@ from langgraph.graph.message import add_messages
 
 API_VERSION = 1
 
+# 工程（ノード）に人が読める名前を付けるための、add_node の metadata のキー。
+# ホストは工程を始めるたびに「工程開始: <ノード名>（<ラベル>）」をログへ出し、MCP の status は
+# 最後の工程を current_step として返す。ラベルは任意で、無ければノード名だけを出す。
+#
+#     g.add_node("exception__review", review, metadata={STEP_LABEL_KEY: "観点「例外」のレビュー"})
+STEP_LABEL_KEY = "vuoi_label"
+
 
 class BaseState(TypedDict):
     """ホストが読み書きを保証するキー。ユーザーはこれを継承して拡張する。"""
@@ -297,6 +304,7 @@ class WorkflowContext:
 __all__ = [
     "API_VERSION",
     "PROPOSAL_PROMPT",
+    "STEP_LABEL_KEY",
     "BaseState",
     "ProjectInfo",
     "Proposal",

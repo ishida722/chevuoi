@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from chevuoi.domain.entities.exec_run import ExecRun, RunFiles
+from chevuoi.domain.entities.exec_run import ExecRun, RunFiles, RunStep
 
 
 class RunStore(ABC):
@@ -38,3 +38,7 @@ class RunStore(ABC):
     @abstractmethod
     def log_tail(self, run_id: str, lines: int) -> str:
         """ログの末尾 lines 行。無ければ空文字列。"""
+
+    @abstractmethod
+    def current_step(self, run_id: str) -> RunStep | None:
+        """ログに残った最後の工程。工程の行が無ければ None。"""

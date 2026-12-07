@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
 from vuoi_sdk import (
+    STEP_LABEL_KEY,
     ProjectInfo,
     Proposal,
     bind_has_changes,
@@ -17,6 +19,7 @@ from vuoi_sdk import (
     bind_workdir,
 )
 
+from chevuoi.domain.entities.exec_run import STEP_LOG_MARKER
 from chevuoi.domain.entities.project import Project
 from chevuoi.domain.entities.task_proposal import TaskProposal
 from chevuoi.domain.ports.graph_executor import ExecutionResult, GraphExecutor
@@ -31,6 +34,10 @@ class LangGraphExecutor(GraphExecutor):
     workdir / project は SDK の ContextVar に束縛し、ワークフローは ctx.workdir / ctx.project で読む。
     差分の有無の判定（has_changes）も同じ流儀で束縛し、ワークフローは ctx.has_changes() で読む。
     ctx.propose の申告も同じ流儀で実行ごとに収集し、ExecutionResult.proposals へ写す。
+
+    invoke ではなく stream で走らせ、工程（ノード）を始めるたびに「工程開始」をログへ出す。
+    長いワークフローで、いまどの工程にいるかをログと MCP の status から読めるようにするため。
+    最終の state は invoke と同じく、最後の values イベントの値を使う。
     """
 
     def execute(
@@ -52,7 +59,7 @@ class LangGraphExecutor(GraphExecutor):
             if has_changes is not None:
                 stack.enter_context(bind_has_changes(has_changes))
             stack.enter_context(bind_proposals(sink))
-            state = workflow.graph.invoke({"messages": initial})
+            state = _stream(workflow, {"messages": initial})
         messages = state.get("messages", [])
         # グラフが追加したメッセージだけを出力とする（入力の echo を防ぐ）
         produced = messages[len(initial) :]
@@ -64,6 +71,30 @@ class LangGraphExecutor(GraphExecutor):
             summary=str(state.get("result") or output),
             proposals=_to_proposals(sink),
         )
+
+
+def _stream(workflow: LoadedWorkflow, initial: dict[str, Any]) -> dict[str, Any]:
+    """グラフを最後まで走らせ、最終の state を返す。工程の開始をログへ出す。
+
+    tasks イベントは工程の開始（triggers を持つ）と終了（result / error を持つ）の 2 回届く。
+    開始のほうだけを拾う。
+    """
+    state: dict[str, Any] = dict(initial)
+    for mode, event in workflow.graph.stream(initial, stream_mode=["tasks", "values"]):
+        if mode == "values":
+            state = event
+        elif "triggers" in event:
+            logger.info("%s%s", STEP_LOG_MARKER, step_name(event))
+    return state
+
+
+def step_name(task: Mapping[str, Any]) -> str:
+    """工程の開始イベントから、ログに出す工程名を作る。ラベルがあれば括弧で添える。"""
+    name = str(task.get("name", ""))
+    label = (task.get("metadata") or {}).get(STEP_LABEL_KEY)
+    # ラベルに改行が入ると、ログの 1 行から工程名を読めなくなるので空白に寄せる
+    label = " ".join(str(label).split()) if label else ""
+    return f"{name}（{label}）" if label else name
 
 
 def _to_info(project: Project) -> ProjectInfo:

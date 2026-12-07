@@ -191,6 +191,9 @@ class Proposal:
 
 PROPOSAL_PROMPT: str   # LLM に ```vuoi-proposal``` ブロックで報告させるプロンプト断片
 
+STEP_LABEL_KEY = "vuoi_label"   # add_node の metadata のキー。工程に人が読める名前を付ける
+                                # （ホストが「工程開始: <ノード名>（<ラベル>）」をログへ出す）
+
 
 @dataclass(frozen=True)
 class WorkflowContext:
@@ -214,7 +217,7 @@ class WorkflowContext:
     def propose_from_output(self, text: str) -> int: ...   # 出力中の vuoi-proposal ブロックを申告
 
 
-__all__ = ["API_VERSION", "PROPOSAL_PROMPT", "BaseState", "ProjectInfo", "Proposal",
+__all__ = ["API_VERSION", "PROPOSAL_PROMPT", "STEP_LABEL_KEY", "BaseState", "ProjectInfo", "Proposal",
            "RunResult", "Runner", "WorkflowContext", "bind_has_changes", "bind_project",
            "bind_proposals", "bind_workdir", "StateGraph", "START", "END"]
 ```
