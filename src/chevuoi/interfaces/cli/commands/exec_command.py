@@ -38,6 +38,17 @@ def exec_workflow(
             help="テストゲートのコマンド（複数指定可）。指定すると設定の test_commands より優先する",
         ),
     ] = None,
+    workflow_commands: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--workflow-command",
+            help=(
+                "テストゲート以外のコマンドを「種類=コマンド」で渡す（複数指定可）。種類は "
+                "coverage / mutation / e2e / repro。ワークフローの設定 <種類>_commands に、"
+                "このプロジェクトの分として差し込む"
+            ),
+        ),
+    ] = None,
 ) -> None:
     """今いる作業ツリーでワークフローを 1 回実行する。
 
@@ -53,8 +64,17 @@ def exec_workflow(
         _finish(ExecOutcome(status="error", workflow=name, error=f"ブリーフが空です: {brief}"), json_path)
         return
     try:
+        commands = parse_workflow_commands(workflow_commands or [])
+    except ValueError as e:
+        _finish(ExecOutcome(status="error", workflow=name, error=str(e)), json_path)
+        return
+    try:
         outcome = get_injector(ctx).get(ExecUsecase).execute(
-            name, text, cwd=Path.cwd(), test_commands=test_commands or ()
+            name,
+            text,
+            cwd=Path.cwd(),
+            test_commands=test_commands or (),
+            workflow_commands=commands,
         )
     except ChevuoiError as e:
         outcome = ExecOutcome(status="error", workflow=name, error=str(e))
@@ -62,6 +82,24 @@ def exec_workflow(
         logger.exception("vuoi exec failed: %s", name)
         outcome = ExecOutcome(status="error", workflow=name, error=f"{type(e).__name__}: {e}")
     _finish(outcome, json_path)
+
+
+def parse_workflow_commands(values: list[str]) -> dict[str, str]:
+    """「種類=コマンド」の並びを辞書にする。種類の妥当性は ExecUsecase が確かめる。
+
+    コマンドに = が含まれてもよいよう、最初の = で分ける。同じ種類を 2 回渡すのは誤りとする
+    （後勝ちにすると、どちらが使われたかが分からない）。
+    """
+    commands: dict[str, str] = {}
+    for value in values:
+        kind, sep, command = value.partition("=")
+        kind = kind.strip()
+        if not sep or not kind:
+            raise ValueError(f"--workflow-command は「種類=コマンド」で指定してください: {value!r}")
+        if kind in commands:
+            raise ValueError(f"--workflow-command の {kind} が重複しています")
+        commands[kind] = command
+    return commands
 
 
 def _finish(outcome: ExecOutcome, json_path: Path | None) -> None:
@@ -91,6 +129,10 @@ def _print(outcome: ExecOutcome) -> None:
     print(f"作業ツリー: {outcome.workdir}")
     if outcome.blocked:
         print(f"blocked: {outcome.blocked}")
+    if outcome.skipped:
+        print(f"\n飛ばした工程 ({len(outcome.skipped)} 件):")
+        for item in outcome.skipped:
+            print(f"  - {item}")
     if outcome.summary:
         print(f"\n{outcome.summary}")
     if outcome.changed_files:

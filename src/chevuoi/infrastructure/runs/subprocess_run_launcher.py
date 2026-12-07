@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from chevuoi.domain.entities.exec_run import RunFiles
@@ -39,7 +39,11 @@ class SubprocessRunLauncher(RunLauncher):
         self._children: dict[int, subprocess.Popen[bytes]] = {}
 
     def command(
-        self, workflow: str, files: RunFiles, test_commands: Sequence[str] = ()
+        self,
+        workflow: str,
+        files: RunFiles,
+        test_commands: Sequence[str] = (),
+        workflow_commands: Mapping[str, str] | None = None,
     ) -> list[str]:
         cmd = [
             sys.executable,
@@ -56,6 +60,8 @@ class SubprocessRunLauncher(RunLauncher):
         ]
         for tc in test_commands:
             cmd += ["--test-command", tc]
+        for kind, command in (workflow_commands or {}).items():
+            cmd += ["--workflow-command", f"{kind}={command}"]
         return cmd
 
     def launch(
@@ -65,8 +71,9 @@ class SubprocessRunLauncher(RunLauncher):
         *,
         cwd: Path,
         test_commands: Sequence[str] = (),
+        workflow_commands: Mapping[str, str] | None = None,
     ) -> int:
-        cmd = self.command(workflow, files, test_commands)
+        cmd = self.command(workflow, files, test_commands, workflow_commands)
         try:
             lock_fd = os.open(files.lock, os.O_RDWR | os.O_CREAT, 0o600)
         except OSError as e:

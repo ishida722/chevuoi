@@ -70,6 +70,7 @@ class LangGraphExecutor(GraphExecutor):
             blocked=str(state.get("blocked") or ""),
             summary=str(state.get("result") or output),
             proposals=_to_proposals(sink),
+            skipped=_to_skipped(state.get("skipped")),
         )
 
 
@@ -95,6 +96,17 @@ def step_name(task: Mapping[str, Any]) -> str:
     # ラベルに改行が入ると、ログの 1 行から工程名を読めなくなるので空白に寄せる
     label = " ".join(str(label).split()) if label else ""
     return f"{name}（{label}）" if label else name
+
+
+def _to_skipped(value: object) -> list[str]:
+    """state["skipped"] を 1 項目 1 行のリストにする。リストでも改行区切りの文字列でもよい。"""
+    if not value:
+        return []
+    items = value.splitlines() if isinstance(value, str) else value
+    if not isinstance(items, (list, tuple)):
+        logger.warning("state['skipped'] の型が不正なので読み飛ばします: %r", type(value).__name__)
+        return []
+    return [text for item in items if (text := str(item).strip())]
 
 
 def _to_info(project: Project) -> ProjectInfo:

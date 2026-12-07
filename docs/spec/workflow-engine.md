@@ -236,6 +236,7 @@ __all__ = ["API_VERSION", "PROPOSAL_PROMPT", "STEP_LABEL_KEY", "BaseState", "Pro
 - **`propose(title, *, body, kind, evidence)`**: 作業中に見つけた範囲外の問題を追加タスクとして申告する（{doc}`proposals`）。任意のノード・ヘルパー関数から呼べる。起票するか・どこへ・何件まではホストが決め、`vuoi run` では終端状態に関わらずラン終了時に Inbox へ起票して結果を親カードにコメントする。`vuoi workflow run` では起票せず申告内容を表示するだけ。ホストの束縛外（自前のスレッドプール内など）で呼ぶと警告ログを出して捨てる
 - **`propose_from_output(text)`**: runner の出力から ```` ```vuoi-proposal ```` ブロック（JSON: `title` 必須、`kind` / `evidence` / `body` 任意）を抜き出して `propose` する。申告した件数を返す。壊れた JSON や `title` の無いブロックは警告して読み飛ばす。プロンプトには `PROPOSAL_PROMPT` を連結して LLM に形式を指示する
 - **推奨 state キー**: ホストの終端処理は最終 state の `blocked`（空でなければ撤退理由）と `result`（人間向け要約。PR 本文・カードコメントに使われる）を読む
+- **`skipped`（任意）**: ワークフローが飛ばした工程（コマンド未登録で行えなかった検証など）を 1 項目 1 工程で、理由を添えて入れる。リストでも改行区切りの文字列でもよい。`vuoi exec` は結果の JSON の `skipped` に載せ、MCP の `status` でも要約の本文とは別の欄として返す（要約に埋もれさせないため）
 - `tools` は将来拡張
 
 ## 5. ユーザーが書くコード

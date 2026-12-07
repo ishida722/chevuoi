@@ -24,6 +24,8 @@ class ExecutionResult(BaseModel):
     blocked: str = ""
     summary: str = ""
     proposals: list[TaskProposal] = []  # ワークフローが ctx.propose で申告した追加タスク
+    # ワークフローが飛ばした工程（state["skipped"]。1 項目 1 工程で、理由を添える）
+    skipped: list[str] = []
 
 
 class GraphExecutor(ABC):

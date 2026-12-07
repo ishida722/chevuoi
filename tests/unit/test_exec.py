@@ -232,9 +232,15 @@ class FakeExecUsecase:
         self._outcome = outcome
         self._error = error
 
-    def execute(self, name, brief, *, cwd, test_commands=()):
+    def execute(self, name, brief, *, cwd, test_commands=(), workflow_commands=None):
         self.calls.append(
-            {"name": name, "brief": brief, "cwd": cwd, "test_commands": list(test_commands)}
+            {
+                "name": name,
+                "brief": brief,
+                "cwd": cwd,
+                "test_commands": list(test_commands),
+                "workflow_commands": dict(workflow_commands or {}),
+            }
         )
         if self._error is not None:
             raise self._error

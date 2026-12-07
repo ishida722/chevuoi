@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -9,6 +9,10 @@ from injector import inject
 from pydantic import BaseModel
 
 from chevuoi.application.usecases.workflow_registry import WorkflowRegistry
+from chevuoi.domain.entities.exec_run import (
+    validate_workflow_commands,
+    workflow_command_setting,
+)
 from chevuoi.domain.entities.project import Project
 from chevuoi.domain.entities.task_proposal import TaskProposal
 from chevuoi.domain.exceptions import WorkspaceError
@@ -30,11 +34,14 @@ class ExecOutcome(BaseModel):
     workdir: str = ""
     project: str | None = None  # 設定から引けたタグ。引けなければ None
     test_commands: list[str] = []
+    workflow_commands: dict[str, str] = {}  # 渡されたテストゲート以外のコマンド（種類 → コマンド）
     summary: str = ""
     blocked: str = ""
     output: str = ""
     changed_files: list[str] = []  # 実行後の git status --porcelain
     proposals: list[TaskProposal] = []  # 副次タスクの申告（起票はしない）
+    # ワークフローが飛ばした工程（理由つき）。要約の本文に埋もれないよう、別の欄で返す
+    skipped: list[str] = []
     error: str = ""
 
 
@@ -69,20 +76,30 @@ class ExecUsecase:
         *,
         cwd: Path,
         test_commands: Sequence[str] = (),
+        workflow_commands: Mapping[str, str] | None = None,
     ) -> ExecOutcome:
+        """workflow_commands: テストゲート以外のコマンド（種類 → コマンド）。ワークフローの設定
+        "<種類>_commands" に、このプロジェクトの分として差し込んでからワークフローを読み込む。
+        """
+        commands = validate_workflow_commands(workflow_commands or {})
         self._registry.scan()
-        workflow = self._registry.get(name)
+        self._registry.require(name)  # 作業ツリーを調べる前に、ワークフローの存在を確かめる
         workspace = self._inspector.locate(cwd)
-        # ここまでの失敗は作業ツリーに触れる前なので例外のまま返す。ここから先は
-        # 作業ツリーを書き換えうるため、失敗しても workdir と変更ファイルを結果に残す
         tag = self._matched_tag(workspace)
         project = self.resolve_project(workspace, tag, test_commands)
+        # 設定はワークフローを読み込む（build する）時点で ctx.settings に固定されるので、
+        # 差し込みは読み込みより先に行う
+        self._inject_commands(commands, project.tag.value if project else workspace.main_root.name)
+        workflow = self._registry.get(name)
+        # ここまでの失敗は作業ツリーに触れる前なので例外のまま返す。ここから先は
+        # 作業ツリーを書き換えうるため、失敗しても workdir と変更ファイルを結果に残す
         base = ExecOutcome(
             status="error",
             workflow=name,
             workdir=str(workspace.root),
             project=tag,
             test_commands=list(project.test_commands) if project else [],
+            workflow_commands=commands,
         )
         logger.info(
             "ワークフロー実行開始: %s (workdir=%s, project=%s)", name, workspace.root, tag
@@ -115,8 +132,28 @@ class ExecUsecase:
                 "output": result.output,
                 "changed_files": self._changed_files_or_empty(workspace.root),
                 "proposals": result.proposals,
+                "skipped": result.skipped,
             }
         )
+
+    def _inject_commands(self, commands: Mapping[str, str], tag: str) -> None:
+        """workflow_defaults の "<種類>_commands" 表に、tag のコマンドとして差し込む。
+
+        vuoi exec は 1 回の実行で終わるプロセスなので、設定を書き換えても他の実行に漏れない。
+        ワークフローの workflow.toml の [settings] に同じ設定名があると、ホストはそちらを優先する
+        （{**workflow_defaults, **settings}）ため、差し込みは効かない。
+        """
+        if not commands:
+            return
+        defaults = dict(self._config.workflow_defaults)
+        for kind, command in commands.items():
+            key = workflow_command_setting(kind)
+            current = defaults.get(key)
+            table = dict(current) if isinstance(current, Mapping) else {}
+            table[tag] = command
+            defaults[key] = table
+        self._config.workflow_defaults = defaults
+        logger.info("ワークフローの設定にコマンドを差し込みました: %s (tag=%s)", sorted(commands), tag)
 
     def _changed_files_or_empty(self, root: Path) -> list[str]:
         """変更ファイルの一覧。取得に失敗しても実行結果を捨てないよう、空にして警告する。"""

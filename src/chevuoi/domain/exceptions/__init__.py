@@ -34,6 +34,10 @@ class WorkflowNotFound(WorkflowError):
     """条件に合うワークフローが存在しない。"""
 
 
+class WorkflowCommandError(WorkflowError):
+    """ワークフローに渡す追加のコマンド（coverage など）の指定が不正。"""
+
+
 class AmbiguousSelection(WorkflowError):
     """候補が 1 件に定まらない。silent fallback はしない（仕様 §7）。"""
 
