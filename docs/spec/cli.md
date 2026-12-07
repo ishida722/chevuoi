@@ -40,6 +40,7 @@ vuoi mcp                      # MCP サーバー（stdio）。exec を start / s
 - **入力。** `--brief` で渡したファイルの中身を、そのままワークフローの入力にします。ワークフローは名指しし、ルーターは通しません。
 - **作業場所。** カレントディレクトリを含む git の作業ツリーのルートを workdir にします。git リポジトリの外で実行するとエラーになります。
 - **プロジェクト情報。** 作業ツリーのルート、または（git worktree の中なら）本体のリポジトリのルートを、設定の `[projects.<tag>].path` と照合します。一致すればそのテストコマンドをワークフローに渡します。`--test-command`（複数指定可）を指定した場合は、設定より優先します。設定に無く `--test-command` も無ければ、プロジェクト情報を渡しません（dev はテストゲートで blocked になります）。
+- **テストゲート以外のコマンド。** `--workflow-command 種類=コマンド`（複数指定可）で、網羅確認（`coverage`）・ミューテーションテスト（`mutation`）・E2E テスト（`e2e`）・再現テスト（`repro`）のコマンドを渡せます。ワークフローを読み込む前に、設定 `[workflow_defaults.<種類>_commands]` の表へ、このプロジェクトのタグ（未登録なら作業ツリー本体のディレクトリ名）の分として差し込みます。設定に登録していないプロジェクトでも、これらの工程を動かせるようにするためです。既知でない種類や空のコマンドは、作業ツリーを調べる前にエラーにします。ワークフローの `workflow.toml` の `[settings]` に同じ設定名がある場合は、そちらが優先されるため差し込みは効きません。
 - **変更の有無の判定。** ワークフローの `ctx.has_changes()` は、作業ツリーに未コミットの変更（未追跡のファイルを含む）があれば真を返します。実行前から未コミットの変更がある場合は常に真になります（dev のレビューが省略されなくなるだけなので許容します）。
 - **結果。** 人間向けの要約を標準出力に出し、`--json` を指定すれば次の JSON を書き出します。副次タスクの申告は起票せず、`proposals` に入れて返します。
 
@@ -48,9 +49,11 @@ vuoi mcp                      # MCP サーバー（stdio）。exec を start / s
 | `status` | `done` / `blocked` / `error` |
 | `workflow` / `workdir` / `project` | 実行したワークフロー、作業ツリー、設定から引けたタグ（無ければ `null`） |
 | `test_commands` | ワークフローに渡したテストコマンド |
+| `workflow_commands` | `--workflow-command` で渡したコマンド（種類 → コマンド） |
 | `summary` / `blocked` / `output` | 要約、blocked の理由、最後の出力 |
 | `changed_files` | 実行後の `git status --porcelain` の各行 |
 | `proposals` | 副次タスクの申告 |
+| `skipped` | ワークフローが飛ばした工程と、その理由（ワークフローの state の `skipped`） |
 | `error` | エラーの内容（`status` が `error` のとき） |
 
 終了コードは、`done` なら 0、`blocked` なら 2、エラーなら 1 です。エラーは2種類あります。
@@ -76,7 +79,7 @@ claude mcp add vuoi -- vuoi --config /path/to/config.toml mcp   # 設定ファ�
 | ツール | 内容 |
 |---|---|
 | `workflows` | `start` に渡せるワークフローの一覧（名前・概要・使いどころ） |
-| `start` | `workflow`・`brief`（本文）・`workdir`（絶対パス）・`test_commands`（省略可。空リストも省略と同じ扱い）を受け取り、`vuoi exec` をバックグラウンドで起動して `run_id` を返す |
+| `start` | `workflow`・`brief`（本文）・`workdir`（絶対パス）・`test_commands`（省略可。空リストも省略と同じ扱い）・`workflow_commands`（省略可。種類 → コマンドで、`exec` の `--workflow-command` と同じ）を受け取り、`vuoi exec` をバックグラウンドで起動して `run_id` を返す |
 | `status` | `run_id` の状態を返す。`wait_sec`（上限 300）を指定すると、終了するかその秒数が過ぎるまで待ってから返す |
 | `runs` | 最近のランの一覧（新しい順） |
 | `cancel` | 実行中のランを止める。止まったことを確認してから取り消しを記録し、止められなければエラーを返す。作業ツリーの途中までの変更は残る |

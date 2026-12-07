@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -12,7 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 from chevuoi.application.usecases.exec_usecase import ExecOutcome
 from chevuoi.application.usecases.workflow_registry import WorkflowRegistry
-from chevuoi.domain.entities.exec_run import ExecRun
+from chevuoi.domain.entities.exec_run import ExecRun, validate_workflow_commands
 from chevuoi.domain.exceptions import RunConflict, RunError
 from chevuoi.domain.ports.run_launcher import RunLauncher
 from chevuoi.domain.ports.run_store import RunStore
@@ -96,8 +96,13 @@ class ExecRunUsecase:
         *,
         workdir: Path,
         test_commands: Sequence[str] = (),
+        workflow_commands: Mapping[str, str] | None = None,
     ) -> RunStatus:
-        """検証してから起動する。検証で失敗したら何も起動せずに例外を送出する。"""
+        """検証してから起動する。検証で失敗したら何も起動せずに例外を送出する。
+
+        workflow_commands: テストゲート以外のコマンド（種類 → コマンド）。vuoi exec に渡す。
+        """
+        commands = validate_workflow_commands(workflow_commands or {})
         if not brief.strip():
             # 空の指示で長時間のワークフローを動かさない
             raise RunError("ブリーフが空です")
@@ -125,11 +130,16 @@ class ExecRunUsecase:
             workdir=workspace.root,
             started_at=_now(),
             test_commands=list(test_commands),
+            workflow_commands=commands,
             changed_before=self._inspector.changed_files(workspace.root),
         )
         files = self._store.create(run, brief)
         pid = self._launcher.launch(
-            workflow, files, cwd=workspace.root, test_commands=test_commands
+            workflow,
+            files,
+            cwd=workspace.root,
+            test_commands=test_commands,
+            workflow_commands=commands,
         )
         run = run.model_copy(update={"pid": pid})
         self._store.save(run)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from chevuoi.domain.entities.exec_run import RunFiles
@@ -21,8 +21,12 @@ class RunLauncher(ABC):
         *,
         cwd: Path,
         test_commands: Sequence[str] = (),
+        workflow_commands: Mapping[str, str] | None = None,
     ) -> int:
-        """起動して pid を返す。起動できなければ RunLaunchError。"""
+        """起動して pid を返す。起動できなければ RunLaunchError。
+
+        workflow_commands: テストゲート以外のコマンド（種類 → コマンド）。vuoi exec に渡す。
+        """
 
     @abstractmethod
     def is_running(self, files: RunFiles) -> bool:

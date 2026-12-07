@@ -88,6 +88,17 @@ class WorkflowRegistry:
 
     # --- 遅延ロード + キャッシュ ---
 
+    def require(self, name: str) -> WorkflowMeta:
+        """存在して有効なワークフローのメタ情報。読み込み（build）はしない。
+
+        無ければ WorkflowNotFound。読み込む前に設定を差し替えたい呼び出し元（vuoi exec の
+        コマンドの差し込み）が、存在だけを先に確かめるのに使う。
+        """
+        meta = self._result.metas.get(name)
+        if meta is None or not self.is_enabled(meta):
+            raise WorkflowNotFound(f"ワークフロー '{name}' は存在しないか無効です")
+        return meta
+
     def get(self, name: str) -> LoadedWorkflow:
         """初回のみ loader.load()。成功はキャッシュ、失敗はキャッシュしない。
 
@@ -95,10 +106,7 @@ class WorkflowRegistry:
         """
         if name in self._cache:
             return self._cache[name]
-        meta = self._result.metas.get(name)
-        if meta is None or not self.is_enabled(meta):
-            raise WorkflowNotFound(f"ワークフロー '{name}' は存在しないか無効です")
-        loaded = self._loader.load(meta)
+        loaded = self._loader.load(self.require(name))
         if isinstance(loaded, LoadFailure):
             raise WorkflowError(
                 f"ワークフロー '{name}' のロードに失敗しました:\n{loaded.traceback}"

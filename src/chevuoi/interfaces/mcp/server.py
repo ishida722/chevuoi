@@ -15,6 +15,7 @@ from chevuoi.application.usecases.exec_run_usecase import (
     RunStatus,
     WorkflowInfo,
 )
+from chevuoi.domain.entities.exec_run import WorkflowCommandKind
 from chevuoi.domain.exceptions import ChevuoiError
 
 # status の wait_sec の上限。クライアント側のツール呼び出しのタイムアウトより短くする
@@ -34,9 +35,14 @@ run_id を受け取り、status で状態を確認する。
 3. status を wait_sec 付きで呼ぶと、終了するか wait_sec が過ぎるまで待ってから返る。
    state が running の間は繰り返す。current_step（いまの工程）と step_elapsed_sec
    （その工程の経過秒数）で進み具合が分かる
-4. 終了したら result（summary / blocked / changed_files / proposals）を読んで報告する。
-   changed_before は開始時点の未コミットの変更なので、changed_files と比べて
-   ワークフローが変えたファイルを見分ける
+4. 終了したら result（summary / blocked / skipped / changed_files / proposals）を読んで
+   報告する。skipped はワークフローが飛ばした工程（網羅確認・ミューテーションテストなど）と
+   その理由なので、必ずユーザーに伝える。changed_before は開始時点の未コミットの変更なので、
+   changed_files と比べてワークフローが変えたファイルを見分ける
+
+設定（config.toml）に登録していないプロジェクトでは、網羅確認・ミューテーションテスト・
+E2E テスト・再現テストのコマンドが無いため、それらの工程は飛ばされる。動かしたいときは
+start の workflow_commands でコマンドを渡す
 
 注意:
 - 実行中は、その作業ツリーのファイルを編集しない（ワークフローの変更と混ざる）
@@ -75,10 +81,26 @@ def build_server(usecase: ExecRunUsecase) -> MCPServer:
                 )
             ),
         ] = None,
+        workflow_commands: Annotated[
+            dict[WorkflowCommandKind, str] | None,
+            Field(
+                description=(
+                    "テストゲート以外のコマンド（種類 → コマンド）。種類は coverage（網羅確認）/ "
+                    "mutation（ミューテーションテスト）/ e2e（E2E テスト）/ repro（再現テスト。"
+                    "{tests} をテスト ID に置き換えて実行する）。省略した種類は設定"
+                    "（config.toml の [workflow_defaults.<種類>_commands]）に従い、"
+                    "設定にも無ければその工程は飛ばされる"
+                )
+            ),
+        ] = None,
     ) -> RunStatus:
         return _call(
             lambda: usecase.start(
-                workflow, brief, workdir=Path(workdir), test_commands=test_commands or ()
+                workflow,
+                brief,
+                workdir=Path(workdir),
+                test_commands=test_commands or (),
+                workflow_commands=workflow_commands or {},
             )
         )
 

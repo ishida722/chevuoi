@@ -27,7 +27,7 @@ class ScriptLauncher(SubprocessRunLauncher):
         super().__init__(Path("/unused/config.toml"))
         self._script = script
 
-    def command(self, workflow, files, test_commands=()):
+    def command(self, workflow, files, test_commands=(), workflow_commands=None):
         return [sys.executable, "-c", self._script]
 
 

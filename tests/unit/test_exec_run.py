@@ -28,14 +28,18 @@ class FakeLauncher(RunLauncher):
 
     def __init__(self) -> None:
         self.launched: list[tuple[str, RunFiles, Path, list[str]]] = []
+        self.workflow_commands: list[dict[str, str]] = []
         self.alive: set[Path] = set()
         self.terminated: list[int] = []
         self.fail_terminate = False
         self._next_pid = 1000
 
-    def launch(self, workflow, files, *, cwd, test_commands: Sequence[str] = ()) -> int:
+    def launch(
+        self, workflow, files, *, cwd, test_commands: Sequence[str] = (), workflow_commands=None
+    ) -> int:
         self._next_pid += 1
         self.launched.append((workflow, files, cwd, list(test_commands)))
+        self.workflow_commands.append(dict(workflow_commands or {}))
         self.alive.add(files.lock)
         return self._next_pid
 
