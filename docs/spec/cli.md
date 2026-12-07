@@ -85,7 +85,8 @@ claude mcp add vuoi -- vuoi --config /path/to/config.toml mcp   # 設定ファ�
 - **実行。** `start` は、MCP サーバーと同じ Python 環境・同じ設定ファイルで `vuoi exec` を別プロセスとして起動します。新しいセッションで起動するので、MCP サーバー（Claude Code のセッション）が終了しても実行は続きます。
 - **生存の判定。** 起動時に `exec.lock` の排他ロック（`flock`）を取り、その記述子を `vuoi exec` に引き継ぎます。ロックはプロセスが終了した時点で OS が解放するので、ロックを取れるかどうかで生存を判定します。pid では判定しないため、終了後に pid が別のプロセスへ再利用されても誤判定せず、無関係なプロセスにシグナルを送ることもありません。
 - **記録。** ブリーフ・結果の JSON・ログ・実行記録を `runs_dir`（既定 `~/.local/state/vuoi/runs/<run_id>/`）に置きます。作業ツリーの外なので、ワークフローの変更に混ざりません。MCP サーバーを再起動しても、記録から状態を引けます。
-- **状態。** `status` の `state` は `running` / `done` / `blocked` / `error` / `cancelled` です。プロセスが動いている間は、取り消しを記録していても `running` として扱います（同じ作業ツリーでの多重起動を防ぐため）。`running` の間は `log_tail` にログの末尾を、終了後は `result` に `exec` の JSON（上の表）を入れます。`changed_before` は開始時点の `git status --porcelain` で、`result.changed_files` と比べるとワークフローが変えたファイルを見分けられます。プロセスが結果を残さずに終了した場合は `error` とし、ログの末尾を `log_tail` に入れます。
+- **状態。** `status` の `state` は `running` / `done` / `blocked` / `error` / `cancelled` です。プロセスが動いている間は、取り消しを記録していても `running` として扱います（同じ作業ツリーでの多重起動を防ぐため）。`running` の間は `current_step` にいまの工程（ワークフローのノード名。ワークフローがラベルを付けていれば「ノード名（ラベル）」）を、`step_elapsed_sec` にその工程を始めてからの秒数を、`log_tail` にログの末尾を入れ、終了後は `result` に `exec` の JSON（上の表）を入れます。`changed_before` は開始時点の `git status --porcelain` で、`result.changed_files` と比べるとワークフローが変えたファイルを見分けられます。プロセスが結果を残さずに終了した場合は `error` とし、ログの末尾を `log_tail` に入れます。
+- **工程のログ。** `exec` はワークフローの工程（LangGraph のノード）を始めるたびに、`工程開始: <ノード名>` の行をログへ出します。ワークフローは `add_node(..., metadata={vuoi_sdk.STEP_LABEL_KEY: "人が読める名前"})` で工程にラベルを付けられ、付けた場合は `工程開始: <ノード名>（<ラベル>）` になります。`status` の `current_step` は、ログの最後のこの行から読みます。
 
 ## 未登録タグの扱い
 
